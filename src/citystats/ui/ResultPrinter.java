@@ -6,7 +6,18 @@ import citystats.service.StatisticsCollector;
 
 import java.util.Map;
 
+/**
+ * Превращает результат обработки файла
+ * в текст для вывода в консоль.
+ */
 public class ResultPrinter {
+    /**
+     * Формирует текст с дубликатами, этажностью по городам
+     * и временем обработки.
+     *
+     * @param result результат обработки файла
+     * @return готовый к выводу многострочный текст
+     */
     public String format(AnalysisResult result) {
         StringBuilder sb = new StringBuilder();
         appendDuplicates(sb, result.duplicates());

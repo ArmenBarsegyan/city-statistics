@@ -10,21 +10,28 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.Consumer;
 
+/**
+ * Читает адреса из CSV-файла с разделителем «;».
+ * Первая строка файла должна быть заголовком city;street;house;floor.
+ */
 public class CsvAddressParser implements AddressParser {
     private static final char DELIMITER = ';';
     private static final char QUOTE = '"';
-    private static final int COLUMN_COUNT = 4;
+    private static final char BOM = '\uFEFF';
+    private static final String[] HEADER_COLUMNS = {"city", "street", "house", "floor"};
+    private static final int COLUMN_COUNT = HEADER_COLUMNS.length;
     private static final int CITY_COLUMN = 0;
     private static final int STREET_COLUMN = 1;
     private static final int HOUSE_COLUMN = 2;
     private static final int FLOOR_COLUMN = 3;
+    private static final int HEADER_LINE_NUMBER = 1;
 
     @Override
     public void parse(Path file, Consumer<Address> consumer) throws AddressParseException {
         StringPool pool = new StringPool();
         try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            reader.readLine();
-            int lineNumber = 1;
+            checkHeader(reader.readLine());
+            int lineNumber = HEADER_LINE_NUMBER;
             String line;
             while ((line = reader.readLine()) != null) {
                 lineNumber++;
@@ -33,20 +40,54 @@ public class CsvAddressParser implements AddressParser {
                 }
             }
         } catch (IOException e) {
-            throw new AddressParseException("Не удалось прочитать CSV-файл: " + e.getMessage(), e);
+            throw new AddressParseException(
+                    "Не удалось прочитать CSV-файл: " + e.getMessage(), e);
         }
     }
 
-    private Address toAddress(String line, int lineNumber, StringPool pool) throws AddressParseException {
+    /**
+     * Проверяет, что первая строка действительно заголовок,
+     * а не данные: иначе первая запись файла была бы потеряна.
+     */
+    private void checkHeader(String firstLine) throws AddressParseException {
+        if (firstLine == null) {
+            throw new AddressParseException("CSV-файл пуст");
+        }
+        String header = firstLine;
+        if (!header.isEmpty() && header.charAt(0) == BOM) {
+            header = header.substring(1);
+        }
+        String[] columns;
+        try {
+            columns = split(header, HEADER_LINE_NUMBER);
+        } catch (AddressParseException e) {
+            throw wrongHeader();
+        }
+        for (int i = 0; i < COLUMN_COUNT; i++) {
+            if (!HEADER_COLUMNS[i].equalsIgnoreCase(columns[i].trim())) {
+                throw wrongHeader();
+            }
+        }
+    }
+
+    private AddressParseException wrongHeader() {
+        return new AddressParseException(
+                "В первой строке ожидался заголовок: "
+                        + String.join(";", HEADER_COLUMNS));
+    }
+
+    private Address toAddress(String line, int lineNumber, StringPool pool)
+            throws AddressParseException {
         String[] fields = split(line, lineNumber);
         try {
-            return new Address(
-                    pool.get(fields[CITY_COLUMN]),
-                    pool.get(fields[STREET_COLUMN]),
-                    Integer.parseInt(fields[HOUSE_COLUMN].trim()),
-                    Integer.parseInt(fields[FLOOR_COLUMN].trim()));
+            String city = pool.get(fields[CITY_COLUMN]);
+            String street = pool.get(fields[STREET_COLUMN]);
+            int house = Integer.parseInt(fields[HOUSE_COLUMN].trim());
+            int floor = Integer.parseInt(fields[FLOOR_COLUMN].trim());
+            return new Address(city, street, house, floor);
         } catch (NumberFormatException e) {
-            throw new AddressParseException("Строка " + lineNumber + ": дом и этаж должны быть числами", e);
+            throw new AddressParseException(
+                    "Строка " + lineNumber + ": дом и этаж должны быть числами", e);
         }
     }
 
@@ -82,6 +123,7 @@ public class CsvAddressParser implements AddressParser {
     }
 
     private AddressParseException wrongColumnCount(int lineNumber) {
-        return new AddressParseException("Строка " + lineNumber + ": ожидалось " + COLUMN_COUNT + " столбца");
+        return new AddressParseException(
+                "Строка " + lineNumber + ": ожидалось " + COLUMN_COUNT + " столбца");
     }
 }
